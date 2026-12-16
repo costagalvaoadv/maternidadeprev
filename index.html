@@ -1968,9 +1968,9 @@ window.moveEtapa = async function(id, etapa){
   const c=contracts.find(x=>x.id===id); if(!c||!canEdit(c)) return;
   const update={etapa};
   const hoje=new Date().toISOString().split('T')[0];
-  // PrevSempre (dez/2026): cadastro obrigatório antes de ir para "Nasceu · protocolar"
-  if(etapa==='nasceu' && c.etapa!=='nasceu' && !prevsempreOk(c)){
-    const ps = await pedirCadastroPrevsempre(c,'mover');
+  // PrevSempre (dez/2026): cadastro obrigatório antes de ir para "Nasceu · protocolar", "Protocolado" ou "Concedido"
+  if(ETAPAS_TRAVA_PREVSEMPRE.includes(etapa) && c.etapa!==etapa && !prevsempreOk(c)){
+    const ps = await pedirCadastroPrevsempre(c,'mover',colLabel(etapa));
     if(ps === null) return; // cancelou: o card não se move
     update.prevsempre = registroPrevsempre(ps);
     if(ps.email && ps.email!==(c.email||'')) update.email = ps.email;
@@ -2100,6 +2100,7 @@ function pedirDadosGuia(dataDefault){
 // (campo "prevsempre" no contrato, fora da lista de documentos para não deslocar os itens já marcados)
 // e obrigatório antes de mover para "Nasceu · protocolar".
 // ══════════════════════════════════════
+const ETAPAS_TRAVA_PREVSEMPRE = ['nasceu','protocolado','concedido'];
 function emailValido(e){ return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(e||'').trim()); }
 function prevsempreOk(c){ return !!(c?.prevsempre?.cadastrado && c.prevsempre.data); }
 function registroPrevsempre(ps){
@@ -2115,18 +2116,19 @@ function itemPrevsempreChecklist(c, id, editable){
     ? `<span style="font-size:10px;color:var(--green);font-weight:600;white-space:nowrap">${fmtBR(p.data)}</span>`
     : `<span style="font-size:10px;color:#B83535;background:#FDECEC;border:1px solid #F7C1C1;border-radius:20px;padding:1px 7px;font-weight:600;white-space:nowrap">pendente</span>`;
   return `<div style="font-size:10px;font-weight:600;color:var(--text3);text-transform:uppercase;letter-spacing:.06em;margin:10px 0 5px">Parceria PrevSempre</div>
-    <div class="ck-item${ok?' done':''}" ${acao} title="${ok?`Cadastrada em ${fmtBR(p.data)}${p.por?' por '+escH(p.por):''}`:'Obrigatório antes de mover para Nasceu · protocolar'}">
+    <div class="ck-item${ok?' done':''}" ${acao} title="${ok?`Cadastrada em ${fmtBR(p.data)}${p.por?' por '+escH(p.por):''}`:'Obrigatório antes de mover para Nasceu · protocolar, Protocolado ou Concedido'}">
       <div class="ck-box${ok?' checked':''}">${ok?'✓':''}</div>
       <span class="ck-label">Cadastrado no PREVSEMPRE</span>
       ${status}
     </div>
-    ${!ok?`<div style="font-size:10px;color:var(--text2);margin:-1px 0 4px 2px">Obrigatório para mover o card para "Nasceu · protocolar".</div>`:''}`;
+    ${!ok?`<div style="font-size:10px;color:var(--text2);margin:-1px 0 4px 2px">Obrigatório para mover o card para "Nasceu · protocolar", "Protocolado" ou "Concedido".</div>`:''}`;
 }
 
 // caixa de cadastro: motivo 'mover' (trava da etapa) ou 'checklist' (marcação a qualquer tempo)
-function pedirCadastroPrevsempre(c, motivo){
+function pedirCadastroPrevsempre(c, motivo, destino){
   return new Promise(resolve=>{
     const mover = motivo==='mover';
+    const destinoTxt = escH(destino||'Nasceu · protocolar');
     const hoje = hojeLocal();
     const overlay = document.createElement('div');
     overlay.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px';
@@ -2134,7 +2136,7 @@ function pedirCadastroPrevsempre(c, motivo){
       <div style="background:var(--surface);border-radius:var(--radius-lg);padding:24px 28px;width:400px;max-width:100%;box-shadow:0 8px 32px rgba(0,0,0,.15)">
         <div style="font-size:15px;font-weight:600;margin-bottom:6px">${mover?'🔒 Cadastro no PrevSempre obrigatório':'✓ Cadastro no PrevSempre'}</div>
         <div style="font-size:12px;color:var(--text2);margin-bottom:14px;line-height:1.5">${mover
-          ?`Para mover <strong>${escH(c.nome||'a cliente')}</strong> para <strong>Nasceu · protocolar</strong>, a cliente precisa estar cadastrada no sistema da PrevSempre. Faça o cadastro lá e confirme abaixo para liberar o card.`
+          ?`Para mover <strong>${escH(c.nome||'a cliente')}</strong> para <strong>${destinoTxt}</strong>, a cliente precisa estar cadastrada no sistema da PrevSempre. Faça o cadastro lá e confirme abaixo para liberar o card.`
           :`Registre que <strong>${escH(c.nome||'a cliente')}</strong> já foi cadastrada no sistema da PrevSempre.`}</div>
         <label style="display:flex;align-items:flex-start;gap:8px;padding:9px 10px;border:1px solid var(--border);border-radius:var(--radius);background:var(--bg);font-size:12px;cursor:pointer;margin-bottom:12px">
           <input type="checkbox" id="psCheck" style="margin-top:2px;width:15px;height:15px;cursor:pointer">
