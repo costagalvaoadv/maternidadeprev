@@ -839,6 +839,11 @@ tr:hover td{background:var(--bg);cursor:pointer}
           <input id="f_tel2desc" placeholder="Ex: mãe — Maria">
         </div>
 
+        <div class="field full">
+          <label>E-mail da cliente (usado no cadastro PrevSempre)</label>
+          <input id="f_email" type="email" placeholder="cliente@email.com" autocomplete="off">
+        </div>
+
         <div class="section-sep">Gestação e benefício</div>
         <div class="frow">
           <div class="field"><label>Previsão de parto (DPP)</label><input id="f_dpp" type="date"></div>
@@ -1841,6 +1846,7 @@ window.openPanel = function(id){
           <div class="info-item"><div class="info-key">CPF</div><div class="info-val">${c.cpf||'—'}</div></div>
           <div class="info-item"><div class="info-key">Telefone</div><div class="info-val">${c.tel||'—'}${c.tel?` <a href="https://wa.me/55${c.tel.replace(/\D/g,'')}" target="_blank" style="font-size:10px;background:#25D366;color:#fff;border-radius:8px;padding:1px 6px;text-decoration:none;margin-left:4px">WA</a>`:''}</div></div>
           <div class="info-item"><div class="info-key">Tel. recado</div><div class="info-val">${c.tel2||'—'}${c.tel2desc?` <span style="font-size:10px;color:var(--text3)">(${c.tel2desc})</span>`:''}</div></div>
+          <div class="info-item" style="grid-column:1/-1"><div class="info-key">E-mail</div><div class="info-val" style="word-break:break-all">${c.email?escH(c.email):'—'}</div></div>
           <div class="info-item"><div class="info-key">Nasc. cliente</div><div class="info-val">${c.dtnasc||'—'}</div></div>
           <div class="info-item"><div class="info-key">Senha gov.br</div><div class="info-val" style="font-family:'DM Mono',monospace">${c.senha||'—'}</div></div>
           <div class="info-item"><div class="info-key">Fechamento</div><div class="info-val">${c.fechamento||'—'}</div></div>
@@ -1887,6 +1893,7 @@ window.openPanel = function(id){
               <span class="ck-label">${doc}</span>
             </div>`).join('')}
         </div>
+        ${itemPrevsempreChecklist(c, id, editable)}
       </div>
 
       ${editable?`
@@ -1961,6 +1968,13 @@ window.moveEtapa = async function(id, etapa){
   const c=contracts.find(x=>x.id===id); if(!c||!canEdit(c)) return;
   const update={etapa};
   const hoje=new Date().toISOString().split('T')[0];
+  // PrevSempre (dez/2026): cadastro obrigatório antes de ir para "Nasceu · protocolar"
+  if(etapa==='nasceu' && c.etapa!=='nasceu' && !prevsempreOk(c)){
+    const ps = await pedirCadastroPrevsempre(c,'mover');
+    if(ps === null) return; // cancelou: o card não se move
+    update.prevsempre = registroPrevsempre(ps);
+    if(ps.email && ps.email!==(c.email||'')) update.email = ps.email;
+  }
   if(etapa==='protocolado'){
     const dataProt = await pedirDataProtocolo(hoje);
     if(dataProt === null) return; // cancelou
@@ -1985,6 +1999,7 @@ window.moveEtapa = async function(id, etapa){
   }
   await updateDoc(doc(db,'contracts',id),update);
   await registrarAudit('mover', id, c.nome, `Movido para: ${colLabel(etapa)}`);
+  if(update.prevsempre) await registrarAudit('editar', id, c.nome, txtPrevsempre(update.prevsempre));
   toast('Etapa atualizada');
   openPanel(id);
 };
@@ -2079,6 +2094,105 @@ function pedirDadosGuia(dataDefault){
   });
 }
 
+// ══════════════════════════════════════
+// PARCERIA PREVSEMPRE (dez/2026)
+// Cadastro da cliente no sistema PrevSempre: item próprio no checklist do card
+// (campo "prevsempre" no contrato, fora da lista de documentos para não deslocar os itens já marcados)
+// e obrigatório antes de mover para "Nasceu · protocolar".
+// ══════════════════════════════════════
+function emailValido(e){ return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(e||'').trim()); }
+function prevsempreOk(c){ return !!(c?.prevsempre?.cadastrado && c.prevsempre.data); }
+function registroPrevsempre(ps){
+  return {cadastrado:true, data:ps.data, por:currentProfile?.nome||'', uid:currentUser?.uid||'', registradoEm:agoraISO()};
+}
+function txtPrevsempre(p){ return `Cadastrada no PrevSempre em ${fmtBR(p.data)}`; }
+
+function itemPrevsempreChecklist(c, id, editable){
+  const ok = prevsempreOk(c);
+  const p = c.prevsempre||{};
+  const acao = editable ? `onclick="togglePrevsempre('${id}')"` : 'style="cursor:default"';
+  const status = ok
+    ? `<span style="font-size:10px;color:var(--green);font-weight:600;white-space:nowrap">${fmtBR(p.data)}</span>`
+    : `<span style="font-size:10px;color:#B83535;background:#FDECEC;border:1px solid #F7C1C1;border-radius:20px;padding:1px 7px;font-weight:600;white-space:nowrap">pendente</span>`;
+  return `<div style="font-size:10px;font-weight:600;color:var(--text3);text-transform:uppercase;letter-spacing:.06em;margin:10px 0 5px">Parceria PrevSempre</div>
+    <div class="ck-item${ok?' done':''}" ${acao} title="${ok?`Cadastrada em ${fmtBR(p.data)}${p.por?' por '+escH(p.por):''}`:'Obrigatório antes de mover para Nasceu · protocolar'}">
+      <div class="ck-box${ok?' checked':''}">${ok?'✓':''}</div>
+      <span class="ck-label">Cadastrado no PREVSEMPRE</span>
+      ${status}
+    </div>
+    ${!ok?`<div style="font-size:10px;color:var(--text2);margin:-1px 0 4px 2px">Obrigatório para mover o card para "Nasceu · protocolar".</div>`:''}`;
+}
+
+// caixa de cadastro: motivo 'mover' (trava da etapa) ou 'checklist' (marcação a qualquer tempo)
+function pedirCadastroPrevsempre(c, motivo){
+  return new Promise(resolve=>{
+    const mover = motivo==='mover';
+    const hoje = hojeLocal();
+    const overlay = document.createElement('div');
+    overlay.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px';
+    overlay.innerHTML=`
+      <div style="background:var(--surface);border-radius:var(--radius-lg);padding:24px 28px;width:400px;max-width:100%;box-shadow:0 8px 32px rgba(0,0,0,.15)">
+        <div style="font-size:15px;font-weight:600;margin-bottom:6px">${mover?'🔒 Cadastro no PrevSempre obrigatório':'✓ Cadastro no PrevSempre'}</div>
+        <div style="font-size:12px;color:var(--text2);margin-bottom:14px;line-height:1.5">${mover
+          ?`Para mover <strong>${escH(c.nome||'a cliente')}</strong> para <strong>Nasceu · protocolar</strong>, a cliente precisa estar cadastrada no sistema da PrevSempre. Faça o cadastro lá e confirme abaixo para liberar o card.`
+          :`Registre que <strong>${escH(c.nome||'a cliente')}</strong> já foi cadastrada no sistema da PrevSempre.`}</div>
+        <label style="display:flex;align-items:flex-start;gap:8px;padding:9px 10px;border:1px solid var(--border);border-radius:var(--radius);background:var(--bg);font-size:12px;cursor:pointer;margin-bottom:12px">
+          <input type="checkbox" id="psCheck" style="margin-top:2px;width:15px;height:15px;cursor:pointer">
+          <span>Confirmo que a cliente foi <strong>cadastrada no PREVSEMPRE</strong></span>
+        </label>
+        <label style="font-size:12px;font-weight:500;display:block;margin-bottom:4px">Data do cadastro no PrevSempre</label>
+        <input type="date" id="psData" value="${hoje}" max="${hoje}" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius);font-size:13px;background:var(--bg);color:var(--text);box-sizing:border-box;margin-bottom:12px">
+        <label style="font-size:12px;font-weight:500;display:block;margin-bottom:4px">E-mail da cliente usado no cadastro</label>
+        <input type="email" id="psEmail" value="${escH(c.email||'')}" placeholder="cliente@email.com" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius);font-size:13px;background:var(--bg);color:var(--text);box-sizing:border-box">
+        <div id="psErro" style="display:none;background:var(--red-bg);color:var(--red);border:1px solid #F7C1C1;border-radius:var(--radius);padding:8px 10px;font-size:12px;margin-top:12px"></div>
+        <div style="display:flex;gap:8px;margin-top:16px;justify-content:flex-end">
+          <button id="btnCancelarPS" class="btn-sm">Cancelar</button>
+          <button id="btnConfirmarPS" class="btn-save" style="padding:8px 16px">${mover?'Confirmar e mover':'Salvar'}</button>
+        </div>
+      </div>`;
+    document.body.appendChild(overlay);
+    const erro = m=>{ const e=document.getElementById('psErro'); e.textContent=m; e.style.display='block'; };
+    document.getElementById('btnConfirmarPS').onclick=()=>{
+      const ok = document.getElementById('psCheck').checked;
+      const data = document.getElementById('psData').value;
+      const email = document.getElementById('psEmail').value.trim();
+      if(!ok) return erro('Marque a confirmação de que a cliente foi cadastrada no PrevSempre.');
+      if(!data) return erro('Informe a data do cadastro no PrevSempre.');
+      if(data>hojeLocal()) return erro('A data do cadastro não pode ser futura.');
+      if(!email) return erro('Informe o e-mail da cliente usado no cadastro.');
+      if(!emailValido(email)) return erro('E-mail inválido. Confira o endereço digitado.');
+      document.body.removeChild(overlay);
+      resolve({data, email});
+    };
+    document.getElementById('btnCancelarPS').onclick=()=>{
+      document.body.removeChild(overlay);
+      resolve(null);
+    };
+  });
+}
+
+window.togglePrevsempre = async function(id){
+  const c=contracts.find(x=>x.id===id); if(!c||!canEdit(c)) return;
+  try{
+    if(!prevsempreOk(c)){
+      const ps = await pedirCadastroPrevsempre(c,'checklist');
+      if(ps===null) return;
+      const upd = {prevsempre: registroPrevsempre(ps)};
+      if(ps.email!==(c.email||'')) upd.email = ps.email;
+      await updateDoc(doc(db,'contracts',id), upd);
+      await registrarAudit('editar', id, c.nome, txtPrevsempre(upd.prevsempre));
+      toast('Cadastro no PrevSempre registrado ✓');
+    } else {
+      const jaAvancou = !['fechado','guia-enviada','guia-paga','baixa'].includes(c.etapa);
+      if(!confirm(`Desmarcar o cadastro no PrevSempre de ${c.nome}?\n\nA data registrada (${fmtBR(c.prevsempre.data)}) será apagada.${jaAvancou?`\n\nAtenção: o card já está em "${colLabel(c.etapa)}".`:''}`)) return;
+      await updateDoc(doc(db,'contracts',id), {prevsempre:{cadastrado:false, data:'', desmarcadoPor:currentProfile?.nome||'', desmarcadoEm:agoraISO(), anterior:c.prevsempre}});
+      await registrarAudit('editar', id, c.nome, `Cadastro no PrevSempre desmarcado (constava ${fmtBR(c.prevsempre.data)})`);
+      toast('Cadastro no PrevSempre desmarcado');
+    }
+  }catch(e){ alert('Erro: '+e.message); return; }
+  openPanel(id);
+};
+
 window.saveObs = async function(id){
   const c=contracts.find(x=>x.id===id); if(!c||!canEdit(c)) return;
   const obs=$('obsEdit').value;
@@ -2101,7 +2215,7 @@ window.deleteContract = async function(id){
 window.openNewModal = function(){
   editingId=null;
   $('modalTitle').textContent='Novo contrato';
-  ['f_nome','f_tel','f_tel2','f_tel2desc','f_cpf','f_senha','f_dpp','f_dtnasc','f_mesgest','f_fechamento','f_drive','f_obs','f_guia_mes','f_guia_val','f_endereco','f_credor','f_dsnome','f_dscpf','f_dsend','f_dstel'].forEach(x=>{if($(x))$(x).value=''});
+  ['f_nome','f_tel','f_tel2','f_tel2desc','f_email','f_cpf','f_senha','f_dpp','f_dtnasc','f_mesgest','f_fechamento','f_drive','f_obs','f_guia_mes','f_guia_val','f_endereco','f_credor','f_dsnome','f_dscpf','f_dsend','f_dstel'].forEach(x=>{if($(x))$(x).value=''});
   $('f_tipo').value='qualidade'; $('f_subtipo').value='';
   $('f_tipo').value='qualidade';
   $('f_guia_status').value='';
@@ -2121,6 +2235,7 @@ window.openEditModal = function(id){
   $('f_tel').value=c.tel||'';
   $('f_tel2').value=c.tel2||'';
   $('f_tel2desc').value=c.tel2desc||'';
+  if($('f_email')) $('f_email').value=c.email||'';
   $('f_cpf').value=c.cpf||'';
   $('f_dtnasc').value=c.dtnasc||'';
   $('f_senha').value=c.senha||'';
@@ -2198,8 +2313,10 @@ window.saveContract = async function(){
     const dup = contracts.find(c=>c.cpf&&c.cpf.replace(/\D/g,'')===cpfNovo);
     if(dup){ alert(`⚠ CPF já cadastrado!\n\nCliente: ${dup.nome}\nEtapa: ${colLabel(dup.etapa)}\n\nVerifique antes de continuar.`); return; }
   }
+  const emailNovo = $('f_email') ? g('f_email') : '';
+  if(emailNovo && !emailValido(emailNovo)){ alert('E-mail da cliente inválido. Confira o endereço digitado.'); return; }
   const data={
-    nome:g('f_nome'), tel:g('f_tel'), tel2:g('f_tel2'), tel2desc:g('f_tel2desc'), cpf:g('f_cpf'),
+    nome:g('f_nome'), tel:g('f_tel'), tel2:g('f_tel2'), tel2desc:g('f_tel2desc'), email:emailNovo, cpf:g('f_cpf'),
     dtnasc:g('f_dtnasc'), senha:g('f_senha'),
     dpp:g('f_dpp'), mesgest:g('f_mesgest'), tipo:g('f_tipo'), subtipo:g('f_subtipo')||'',
     resp:g('f_resp'), resporiginal:g('f_resporiginal')||'', drive:g('f_drive'), obs:g('f_obs'), fechamento:g('f_fechamento'),
